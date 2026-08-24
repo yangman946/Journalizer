@@ -251,7 +251,25 @@ class MenuScreen(Screen):
         elif i == 3:
             self.app.push_screen(MenuScreen(indexs=3, yearind=self.yearind, monthind=self.monthind, Crypto=self.crypto)) # returns months
 
+    def checkConfig(self):
+        # we Check if locked mode is ON
+        try:
+            path = "config.json"
+            with open(path, 'r', encoding='utf-8') as file:
+                data = json.load(file)
 
+            return data
+        except FileNotFoundError: # incase config doesnt exist
+            user_data = {
+                "Locked": False 
+            }
+
+            # Open a file in write ('w') mode and dump the data
+            with open("config.json", "w") as json_file:
+                json.dump(user_data, json_file, indent=4)
+            return user_data
+        except:
+            return None
                 
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
@@ -260,6 +278,11 @@ class MenuScreen(Screen):
         if self.index == 0:
             if event.button.id == "b0":
                 # read entries
+                if fileManager().getEntry() == None:
+                    self.app.push_screen(MScreen(message="No entries exist."))
+             
+                    return
+                    
                 self.app.push_screen(MenuScreen(indexs=1, Crypto=self.crypto)) # show years
                 
             elif event.button.id == "b1": # write
@@ -273,7 +296,8 @@ class MenuScreen(Screen):
             elif event.button.id == "b2":
                 # settings...
                 #self.app.push_screen(MScreen(message="Feature not implemented yet"))
-                self.app.push_screen(ToggleScreen(config=(True if self.crypto != None else False)))
+                x = self.checkConfig()
+                self.app.push_screen(ToggleScreen(config=(True if x['Locked'] else False)))
                 pass
             elif event.button.id == "b3":
                 self.app.push_screen(MScreen(message="Journalizer 1.0 by Clarence yang. Build date 10/07/2026. Github: https://github.com/yangman946/Journalizer"))
@@ -361,8 +385,6 @@ class ToggleScreen(Screen):
         yield Footer()
         yield Static("Journalizer 1.0 by Clarence", id="titleMenu")
 
-        yield Static("settings", id="titleX")
-
         yield Grid(
             Container (
                 Label(f"Enable Encryption: {'On' if self.config == True else 'Off'}", id="status", classes="ButtonD"),
@@ -389,7 +411,7 @@ class ToggleScreen(Screen):
             # save text
             if confirm:
                 #self.exit()
-                self.app.push_screen(MenuScreen(indexs=0, Crypto=self.crypto))
+                self.app.push_screen(MenuScreen(indexs=0))
                 
         self.app.push_screen(ConfirmScreen(message="Discard changes?"), check)
         
@@ -409,9 +431,9 @@ class ToggleScreen(Screen):
                 with open("config.json", "w") as json_file:
                     json.dump(data, json_file, indent=4)
 
-                self.app.push_screen(MenuScreen(indexs=0, Crypto=self.crypto))
+                self.app.push_screen(MenuScreen(indexs=0))
                 
-        self.app.push_screen(ConfirmScreen(message="Save changes?"), check)
+        self.app.push_screen(ConfirmScreen(message="Save changes? Note: changes will be applied on restart."), check)
 
 
 class EntryScreen(Screen):

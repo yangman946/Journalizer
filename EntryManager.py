@@ -231,33 +231,38 @@ class fileManager:
 
 
     def getEntry(self, yearind = None, monthind = None, dayind = None):
-
-
-        # returns list of years
-        years = self.values["journals/"]["folders"]
-        if yearind == None:
-            return years
-
-
-        # return list of months
-        year = years[yearind]
-        months = self.values[f"journals/{year}"]["folders"]
-
-        if monthind == None:
-            return months
         
-        # returns list of days
-        month = months[monthind]
-        days = self.values[f"journals/{year}\\{month}"]["entries"]
+        try:
+            
 
-        if dayind == None:
-            return days
+            # returns list of years
+            years = self.values["journals/"]["folders"]
+            if yearind == None:
+                return years
 
-        name = days[dayind]
 
-        # return the file itself
-        file = f"journals/{year}/{month}/{name}"
-        return file
+            # return list of months
+            year = years[yearind]
+            months = self.values[f"journals/{year}"]["folders"]
+
+            if monthind == None:
+                return months
+            
+            # returns list of days
+            month = months[monthind]
+            days = self.values[f"journals/{year}\\{month}"]["entries"]
+
+            if dayind == None:
+                return days
+
+            name = days[dayind]
+
+            # return the file itself
+            file = f"journals/{year}/{month}/{name}"
+            return file
+        except:
+            return None
+
 
     def getRoot(self):
         return self.values
