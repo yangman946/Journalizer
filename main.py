@@ -25,31 +25,94 @@ SCREENS:
         - MONTHS
         - DAYS
     - WRITE
-    - OPTIONS
-        - IMPORT
-        - EXPORT
-        - LOGIN METHOD
+
+
+23/8 - last worked on:
+
+> was able to encrypt all existing journals and write a login page and read encrypted journals
+> unable to display decrypted entries despite accepting user passcode... BUG?
 
 TODO:
-- enable writing 
 - 
 
 '''
 
 from textual.app import App, ComposeResult
-from textual.widgets import Footer, Header, Static, Button, Label, TextArea
+from textual.widgets import Footer, Header, Static, Button, Label, TextArea, Switch, Input
 from textual.screen import Screen, ModalScreen
 from textual.containers import Grid, VerticalScroll, Container
+from textual import on
 
 
-from EntryManager import fileManager
+from EntryManager import fileManager, Crypto
 
 from datetime import datetime
+import json
+
+
+class LoginScreen(Screen):
+    # Login screen will only be called IF a key has been generated
+    def __init__(self, name = None, id = None, classes = None):
+        super().__init__(name, id, classes)
+    BINDINGS = [("q", "quit", "Quit")]
+
+    def compose(self) -> ComposeResult:
+        """Create child widgets for the app."""
+        self.title = "Journalizer 1.0"
+        self.sub_title = "Secure Login"
+        #yield Static("Welcome to Secure Journaller 1.0", classes="title")
+        yield Header(show_clock=True)
+        yield Footer()
+    
+        
+        
+
+
+        yield Grid(
+            Label("Password Login", id="question"),
+            Input(
+                placeholder="Enter Password...",
+                password= True,
+                id = "pw1"
+            ),
+            Input(
+                placeholder="Confirm Password...",
+                password= True,
+                id = "pw2"
+            ),
+            Container (
+                Button("Login", id="ok", classes="ButtonD"),
+                id="wrapper",
+            ),
+
+            id="dialogG",
+        )
+      
+        #yield Static("Login to continue", id="titleX")
+        
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        if event.button.id == "ok":
+            #self.dismiss(True)
+            pw1 = self.query_one("#pw1", Input) 
+            pw2 = self.query_one("#pw2", Input) 
+
+            val = pw1.value
+
+            if pw1.value == pw2.value:
+                self.app.push_screen(MenuScreen(indexs=0, Crypto=val))
+            else:
+                self.app.push_screen(MScreen(message="Passwords do not match"))
+
+       
+
+
+    # when pushing MENUSCREEN, make sure CRYPTO is TRUE
+
 
 
 class MenuScreen(Screen):
 
-    def __init__(self, name = None, id = None, classes = None, indexs = None, yearind = None, monthind = None, dayind = None):
+    def __init__(self, name = None, id = None, classes = None, indexs = None, yearind = None, monthind = None, dayind = None, Crypto = None):
         super().__init__(name, id, classes)
         
         self.yearind = yearind
@@ -57,8 +120,41 @@ class MenuScreen(Screen):
         self.dayind = dayind
         # index 0 = menu, index 1 = years, index 2 = months, index 3 = entries
         self.index = indexs
+
+        self.crypto = Crypto # password basically
+
+        """
+        Explaination for how Encryption works...
+
+        SO, enabling Encryption is a do once and forget action. 
+
+        WE convert your password into an encryption key which then goes on to encrypt all future entries you write, and decrypts all existing entries
+        assuming they were written using the same key. 
+
+        Toggling encryption off in CONFIG does NOT automatically decode your old entries, it only prevents future entries from being encrypted and
+        disables the login screen. 
+
+        Likewise, if you then enable encryption, old entries are not automatically encrypted, only future entries are. This allows you to choose which
+        entries you want to encrypt or choose to not encrypt. 
+
+        If you want to decrypt/encrypt your entries en masse, there is a function in EntryManager.py that can be called directly to do so. No feature exists
+        as of yet to do this via GUI.
+
+        WARNING: Passwords - and by extension, entries written using that password CANNOT be recovered IF lost. 
+
+        You may Use multiple passwords to login, but only entries written with that password may be properly decrypted. 
+
+        The login screen is unlike traditional login screens, you can login using ANY password - granted you have typed it in twice correctly - a feature
+        that ensures you do not accidentally encrypt an entry incorrectly due to a password typo, etc. 
+
+        Essentially, whether or not you may be able to read past entries hinges entirely on whether you have entered the same password that was entered
+        the day you wrote that entry. 
+        """
+
+
+
         if self.index == 0:
-            self.entries = ["Read Entries", "Write Entries", "Settings", "About", "Lock"]
+            self.entries = ["Read Entries", "Write Entries", "Settings", "About", "Quit"]
         else:
             #self.app.bind("b", "backs", description="Back")
             if self.index == 1:
@@ -98,6 +194,12 @@ class MenuScreen(Screen):
         ]
         
         sx = "Make your selection"
+
+        if self.index == 1 and fileManager().getRoot() != {}: # make sure that at least one entry exists
+            # on years
+
+            btn.append(Button("Latest Entry", id = f"b", classes="ButtonX"))
+
         for i, item in enumerate(self.entries):
             if self.index == 2:
                 item = months[int(item)-1]
@@ -141,15 +243,16 @@ class MenuScreen(Screen):
         i = self.index - 1
          # main menu screen
         if i == 0:
-            self.app.push_screen(MenuScreen(indexs=0))
+            self.app.push_screen(MenuScreen(indexs=0, Crypto=self.crypto))
         elif i == 1:
-            self.app.push_screen(MenuScreen(indexs=1))
+            self.app.push_screen(MenuScreen(indexs=1, Crypto=self.crypto))
         elif i == 2:
-            self.app.push_screen(MenuScreen(indexs=2, yearind=self.yearind)) # returns years
+            self.app.push_screen(MenuScreen(indexs=2, yearind=self.yearind, Crypto=self.crypto)) # returns years
         elif i == 3:
-            self.app.push_screen(MenuScreen(indexs=3, yearind=self.yearind, monthind=self.monthind)) # returns months
+            self.app.push_screen(MenuScreen(indexs=3, yearind=self.yearind, monthind=self.monthind, Crypto=self.crypto)) # returns months
 
-        
+
+                
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         
@@ -157,25 +260,71 @@ class MenuScreen(Screen):
         if self.index == 0:
             if event.button.id == "b0":
                 # read entries
-                self.app.push_screen(MenuScreen(indexs=1)) # show years
+                self.app.push_screen(MenuScreen(indexs=1, Crypto=self.crypto)) # show years
                 
-            elif event.button.id == "b1":
+            elif event.button.id == "b1": # write
 
                 if not fileManager().todayExists():
 
                     # maybe do a check here to see if we have written an entry today
-                    self.app.push_screen(EntryScreen())
+                    self.app.push_screen(EntryScreen(crypto=self.crypto))
                 else:
                     self.app.push_screen(MScreen(message="Daily journal limit reached!"))
             elif event.button.id == "b2":
                 # settings...
+                #self.app.push_screen(MScreen(message="Feature not implemented yet"))
+                self.app.push_screen(ToggleScreen(config=(True if self.crypto != None else False)))
+                pass
+            elif event.button.id == "b3":
+                self.app.push_screen(MScreen(message="Journalizer 1.0 by Clarence yang. Build date 10/07/2026. Github: https://github.com/yangman946/Journalizer"))
+                # About
+                pass
+            elif event.button.id == "b4":
+                #self.app.push_screen(MScreen(message="Feature not implemented yet"))
+                # Lock
+
+                def check_quit(quit: bool | None) -> None:
+                    """Called when QuitScreen is dismissed."""
+                    if quit:
+
+                        self.app.exit()
+                
+                self.app.push_screen(ConfirmScreen(message=("Are you sure you want to quit?")), check_quit)
+
+
                 pass
         elif self.index == 1:
-            buttonID = int(event.button.id[1:])
-            self.app.push_screen(MenuScreen(indexs=2, yearind=buttonID)) # returns years
+
+            
+            if event.button.id == "b": # show latest entry
+
+
+                ### OOps ... this finds the OLDEST entry :P 
+                #years = fileManager().getEntry()
+                #self.yearind = len(years) - 1 # latest year
+                #months = fileManager().getEntry(self.yearind)
+                #self.monthind = len(months) - 1 # latest month
+                #days = fileManager().getEntry(self.yearind, self.monthind)
+                #self.dayind = len(days) - 1 # latest day
+
+                self.yearind = 0
+                self.dayind = 0
+                self.monthind = 0
+
+                file = fileManager().getEntry(yearind=self.yearind, monthind=self.monthind, dayind=self.dayind) # returns exact entry
+                
+                print(file)
+                # maybe decrypt first?????
+                data = fileManager().getContent(file)
+                c = self.crypto
+                self.app.push_screen(EntryScreen(readOnly=True, content=data, yearind=self.yearind, monthind=self.monthind, dayind = self.dayind, crypto=c))
+    
+            else:
+                buttonID = int(event.button.id[1:])
+                self.app.push_screen(MenuScreen(indexs=2, yearind=buttonID, Crypto=self.crypto)) # returns years
         elif self.index == 2:
             buttonID = int(event.button.id[1:])
-            self.app.push_screen(MenuScreen(indexs=3, yearind=self.yearind, monthind=buttonID)) # returns months
+            self.app.push_screen(MenuScreen(indexs=3, yearind=self.yearind, monthind=buttonID, Crypto=self.crypto)) # returns months
         elif self.index == 3:
             buttonID = int(event.button.id[1:])
             file = fileManager().getEntry(yearind=self.yearind, monthind=self.monthind, dayind=buttonID) # returns exact entry
@@ -183,7 +332,7 @@ class MenuScreen(Screen):
             print(file)
             # maybe decrypt first?????
             data = fileManager().getContent(file)
-            self.app.push_screen(EntryScreen(readOnly=True, content=data, yearind=self.yearind, monthind=self.monthind, dayind = buttonID))
+            self.app.push_screen(EntryScreen(readOnly=True, content=data, yearind=self.yearind, monthind=self.monthind, dayind = buttonID, crypto=self.crypto))
 
 
     def action_quit(self) -> None:
@@ -193,22 +342,97 @@ class MenuScreen(Screen):
                 self.app.exit()
         
         self.app.push_screen(ConfirmScreen(message="Are you sure you want to quit?"), check_quit)
+
+    
+
+
+            
+class ToggleScreen(Screen):
+    def __init__(self, name = None, id = None, classes = None, config = False):
+        super().__init__(name, id, classes)
+        self.config = config
+        pass            
+
+    BINDINGS = [("b", "backs", "Back"), ("s", "saves", "Save"), ("q", "quit", "Quit")]
+
+    def compose(self) -> ComposeResult:
+        """Create child widgets for the app."""
+        yield Header()
+        yield Footer()
+        yield Static("Journalizer 1.0 by Clarence", id="titleMenu")
+
+        yield Static("settings", id="titleX")
+
+        yield Grid(
+            Container (
+                Label(f"Enable Encryption: {'On' if self.config == True else 'Off'}", id="status", classes="ButtonD"),
+                Switch(value= self.config, id="my_toggle", classes="ButtonD"),
+                id="wrapper",
+            ),
+            
+
             
             
+            id="dialogm",
+        )
+
+    
+    @on(Switch.Changed, "#my_toggle")
+    def handle_toggle(self, event: Switch.Changed) -> None:
+        status_label = self.query_one("#status", Label)
+        self.config = event.value
+
+        status_label.update(f"Enable Encryption: {'On' if self.config == True else 'Off'}")
+
+    def action_backs(self) -> None:
+        def check(confirm: bool | None) -> None:
+            # save text
+            if confirm:
+                #self.exit()
+                self.app.push_screen(MenuScreen(indexs=0, Crypto=self.crypto))
+                
+        self.app.push_screen(ConfirmScreen(message="Discard changes?"), check)
+        
+    def action_saves(self) -> None:
+        def check(confirm: bool | None) -> None:
+            # save text
+            if confirm:
+                #self.exit()
+
+                # save self.config 
+                path = "config.json"
+                with open(path, 'r', encoding='utf-8') as file:
+                    data = json.load(file)
+
+                data['Locked'] = self.config
+
+                with open("config.json", "w") as json_file:
+                    json.dump(data, json_file, indent=4)
+
+                self.app.push_screen(MenuScreen(indexs=0, Crypto=self.crypto))
+                
+        self.app.push_screen(ConfirmScreen(message="Save changes?"), check)
 
 
 class EntryScreen(Screen):
 
     # use this same class for viewing old messages
-    def __init__(self, name = None, id = None, classes = None, readOnly = False, content = None, yearind = None, monthind = None, dayind = None):
+    # For writing/viewing 
+    def __init__(self, name = None, id = None, classes = None, readOnly = False, content = None, yearind = None, monthind = None, dayind = None, crypto = None):
         super().__init__(name, id, classes)
         self.readonly = readOnly
         self.yearind = yearind
         self.monthind = monthind
         self.dayind = dayind
 
+        self.crypto = crypto # password
+        self.encrypter = Crypto(password=str(self.crypto))
+
         self.data = ["", ""]
-        if content != None:
+
+        self.errorCode = "Entry Encrypted"
+        
+        if content != None: # readonly 
             # content would be a file location 
             self.data = content
 
@@ -225,14 +449,14 @@ class EntryScreen(Screen):
         if self.data[0] != "":
             date = self.data[0]
         if not self.readonly:
-
+            # writing
             yield Grid(
                 Container (
                     Label(f"{date}", classes="title"),
                 ),
                 
-
-                TextArea(id="text_box", placeholder="This entry is empty", text=self.data[1], read_only=self.readonly),
+                
+                TextArea(id="text_box", placeholder="Start Typing...", text="", read_only=self.readonly),
                 # adjust buttons to <> for readonly
                 
                 Container(
@@ -243,13 +467,32 @@ class EntryScreen(Screen):
                 id="finished",
             )
         else:
+            # reading
+            s = self.data[1]
+            if self.crypto != None:
+                # gonna decrypt
+
+                clean_text = self.data[1].strip()
+                # 2. Check if the user pasted the "b'...' " wrapper, and strip it out
+                if clean_text.startswith("b'") and clean_text.endswith("'"):
+                    clean_text = clean_text[2:-1]
+                elif clean_text.startswith('b"') and clean_text.endswith('"'):
+                    clean_text = clean_text[2:-1]
+
+                token_bytes = clean_text.encode('ascii')
+
+
+                s = self.encrypter.code(token_bytes, False)
+                
+
+
             yield Grid(
                 Container (
                     Label(f"{date}", classes="title"),
                 ),
                 
 
-                TextArea(id="text_box", placeholder="Start typing...", text=self.data[1], read_only=self.readonly),
+                TextArea(id="text_box", placeholder="This entry is empty", text=self.errorCode if s == None else s, read_only=self.readonly),
                 # adjust buttons to <> for readonly
 
                 id="finished",
@@ -260,16 +503,22 @@ class EntryScreen(Screen):
 
     def action_backs(self) -> None:
         if self.readonly: # if we are just reading
-            self.app.push_screen(MenuScreen(indexs=3, yearind=self.yearind, monthind=self.monthind))
+            self.app.push_screen(MenuScreen(indexs=3, yearind=self.yearind, monthind=self.monthind, Crypto=self.crypto))
         else:
-            self.app.push_screen(MScreen(message="action disabled for writing, save to go back"))
+            def check(confirm: bool | None) -> None:
+                # save text
+                if confirm:
+                    #self.exit()
+                    self.app.push_screen(MenuScreen(indexs=0, Crypto=self.crypto))
+                    
+            self.app.push_screen(ConfirmScreen(message="Discard changes?"), check)
 
 
 
     def action_next(self) -> None:
         Newcontent, Newyearind, Newmonthind, Newdayind, error, errorcode = self.walk_nextDir(True, self.yearind, self.monthind, self.dayind)
         if not error:
-            self.app.push_screen(EntryScreen(readOnly=True, content=Newcontent, yearind=Newyearind, monthind=Newmonthind, dayind=Newdayind))
+            self.app.push_screen(EntryScreen(readOnly=True, content=Newcontent, yearind=Newyearind, monthind=Newmonthind, dayind=Newdayind, crypto=self.crypto))
         else:
             self.app.push_screen(MScreen(message=errorcode))
         # add a modal for write mode: # cannot view in write mode. 
@@ -277,7 +526,7 @@ class EntryScreen(Screen):
     def action_previous(self) -> None:
         Newcontent, Newyearind, Newmonthind, Newdayind, error, errorcode = self.walk_nextDir(False, self.yearind, self.monthind, self.dayind)
         if not error:
-            self.app.push_screen(EntryScreen(readOnly=True, content=Newcontent, yearind=Newyearind, monthind=Newmonthind, dayind=Newdayind))
+            self.app.push_screen(EntryScreen(readOnly=True, content=Newcontent, yearind=Newyearind, monthind=Newmonthind, dayind=Newdayind, crypto=self.crypto))
         else:
             self.app.push_screen(MScreen(message=errorcode))
 
@@ -344,11 +593,16 @@ class EntryScreen(Screen):
                     text_area = self.query_one("#text_box", TextArea)
                     all_text = text_area.text
 
+                    if self.crypto != None:
+                        # gonna encrypt
+                        all_text = Crypto(self.crypto).code(all_text, True).decode('utf-8')
+                        
+
                     yearx, month, formatted_date = fileManager().saveEntry(all_text)    
                 
                     Newcontent, Newyearind, Newmonthind, Newdayind = fileManager().find(yearx, month, formatted_date)
 
-                    self.app.push_screen(EntryScreen(readOnly=True, content=Newcontent, yearind=Newyearind, monthind=Newmonthind, dayind=Newdayind))
+                    self.app.push_screen(EntryScreen(readOnly=True, content=Newcontent, yearind=Newyearind, monthind=Newmonthind, dayind=Newdayind, crypto=self.crypto))
                     
             self.app.push_screen(ConfirmScreen(message="Confirm save? (No more edits can be made)"), check_save)
         else:
@@ -411,11 +665,34 @@ class journal(App):
 
     CSS_PATH = "css/menu.tcss"
 
+    def checkConfig(self):
+        # we Check if locked mode is ON
+        try:
+            path = "config.json"
+            with open(path, 'r', encoding='utf-8') as file:
+                data = json.load(file)
 
+            return data
+        except FileNotFoundError: # incase config doesnt exist
+            user_data = {
+                "Locked": False 
+            }
+
+            # Open a file in write ('w') mode and dump the data
+            with open("config.json", "w") as json_file:
+                json.dump(user_data, json_file, indent=4)
+            return user_data
+        except:
+            return None
 
 
     def on_mount(self) -> None:
-        self.app.push_screen(MenuScreen(indexs=0))
+        s = self.checkConfig()
+        if not s['Locked']:
+            self.app.push_screen(MenuScreen(indexs=0))
+        else:
+            # login screen
+            self.app.push_screen(LoginScreen())
     
 
 

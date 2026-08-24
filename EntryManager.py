@@ -9,27 +9,122 @@ Manages journal entries:
 future features
 * backup online
 *
+
+
+
+SCRAP EVERYTHING....
+
+Actually, by default, every entry WIll be ENCRYPTED...
+
+It will be decrypted and displayed upon request...
+
+But the text file itself is NOT modified
+
+The security will be to input the KEY
+
+A key will be generated based on user preference and On start. 
 '''
 
 
 from cryptography.fernet import Fernet
+from cryptography.fernet import InvalidToken
 from datetime import datetime
 from pathlib import Path
 from os import listdir, walk
 from os.path import isfile, join
 
+import base64
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
+
 class Crypto:
     # responsible for cryptography, etc.
-    def __init__(self, k):
-        self.key = k
-        self.cipher_suite = Fernet(self.key)
+    def __init__(self, password):
+        """
+        try:
+            self.key = self.load_key()
+            self.cipher_suite = Fernet(self.key)
+        except:
+            self.write_key()
+            self.key = self.load_key()
+            self.cipher_suite = Fernet(self.key)
+        """
 
-    def Encrypt(self, input):
-        return self.cipher_suite.encrypt(input)
+        salt = b"unique_static_salt" 
+
+        kdf = PBKDF2HMAC(
+            algorithm=hashes.SHA256(),
+            length=32,
+            salt=salt,
+            iterations=480000,
+        )
+        password_key = base64.urlsafe_b64encode(kdf.derive(password.encode('utf-8')))
+        self.cipher_suite = Fernet(password_key)
+
         
+    """
+    def write_key(self):
+        key = Fernet.generate_key()
+        with open('key.key', "wb") as key_file:
+            key_file.write(key)
+
+    def load_key(self):
+        file = open('key.key', 'rb')
+        key_ = file.read()
+        file.close()
+        return key_
     
-    def Decrypt(self, input):
-        return self.cipher_suite.decrypt(input)
+    """
+
+
+    # used to encrypt/decrypt everything at once <-- DO THIS ONCE!
+    # FOR DEBUG PURPOSES ONLY
+    def Cycle(self, encrypt):
+        for root, _, files in walk("journals"):
+            for filename in files:
+                filepath = join(root, filename)
+
+                with open(filepath, "r", encoding ="utf-8") as f:
+                    
+                    content = f.readlines()
+                    data = [content[0], "".join(content[1:])]
+
+                try:
+                    if encrypt:
+                        newdata = self.cipher_suite.encrypt(data[1].encode('utf-8'))
+                    else:
+                        newdata = self.cipher_suite.decrypt(data[1])
+                except InvalidToken:
+                    print(f"Skipping {filepath}: invalid key or file not encrypted.")
+                    continue
+
+                with open(filepath, "w", encoding="utf-8") as f:
+                    f.writelines(content[0])
+                    f.write("\n")
+                    f.write("\n")
+                    f.write(str(newdata))
+                    f.flush()
+
+                print(f"Processed {filepath}")
+
+
+    # used to encrypt/decrypt only once 
+    
+    def code(self, data, encrypt):
+        try:
+            if encrypt:
+                Newdata = self.cipher_suite.encrypt(data.encode('utf-8'))
+                return Newdata
+            else:
+                Newdata = self.cipher_suite.decrypt(data)
+                return Newdata.decode('utf-8')
+        except InvalidToken:
+            return None
+            
+
+            
+    
+
 
 
 # main class --> will use crypto class to help encrypt/decrypt
@@ -98,6 +193,7 @@ class fileManager:
             file.writelines(f"{day}/{month}/{year}")
             file.write("\n")
             file.write("\n")
+            
             file.write(content)
             file.flush()
             
@@ -162,6 +258,9 @@ class fileManager:
         # return the file itself
         file = f"journals/{year}/{month}/{name}"
         return file
+
+    def getRoot(self):
+        return self.values
     
 
     def getContent(self, path):
@@ -183,5 +282,13 @@ class Importer:
         pass
 
 if __name__ == "__main__":
-    app = fileManager()
+    #app = fileManager()
+
+    # bulk encrypt entries method
+    password = input("Password: ")
+
+    if password == input("Confirm Password: "):
+        app = Crypto(password)
+        app.Cycle(True)
+
     
